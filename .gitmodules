@@ -84,3 +84,7 @@
 [submodule "external/substitute"]
 	path = external/substitute
 	url = https://github.com/Vita3K/substitute.git
+[submodule "external/RomM-On-Demand"]
+	path = external/RomM-On-Demand
+	url = https://github.com/ThePrismSystem/RomM-On-Demand.git
+	branch = feat/watermelonds-host

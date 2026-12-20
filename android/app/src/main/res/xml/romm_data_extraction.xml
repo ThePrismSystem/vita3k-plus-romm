@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- RomM: the sign-in stays on this device, and the cache is too large for a backup. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="romm.xml" />
+        <exclude domain="external" path="RomM" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="romm.xml" />
+        <exclude domain="external" path="RomM" />
+    </device-transfer>
+</data-extraction-rules>

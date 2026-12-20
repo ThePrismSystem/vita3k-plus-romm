@@ -17,6 +17,7 @@
 
 #include "android_state.h"
 #include "interface.h"
+#include "romm.h"
 
 #include <app/functions.h>
 #include <audio/state.h>
@@ -362,6 +363,7 @@ SDLMAIN_DECLSPEC int SDL_main(int argc, char *argv[]) {
             jni_env->DeleteLocalRef(activity);
         }
 
+        romm::mount_selected(*emuenv, launch_request.app_path);
         if (!session_controller->begin_launch(launch_request, launch_request.reason != AppLaunchReason::LoadExec)) {
             LOG_ERROR("Could not find app '{}' in apps list.", launch_request.app_path);
             exit_code = -1;

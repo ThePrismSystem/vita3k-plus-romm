@@ -1,6 +1,6 @@
 <resources>
     <!-- Compose activity theme: no action bar, always dark -->
-    <style name="Theme.Vita3K" parent="Theme.Material3.Dark.NoActionBar">
+    <style name="Theme.Vita3K" parent="Theme.Vita3K.RomM">
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowActionBar">false</item>
         <item name="android:windowBackground">@color/app_background</item>
@@ -12,5 +12,29 @@
 
     <style name="Theme.Vita3K.Starting" parent="Theme.Vita3K">
         <item name="android:windowBackground">@drawable/splash_background</item>
+    </style>
+
+    <!-- RomM's screens and dialogs, in the colors of Vita3KTheme -->
+    <style name="Theme.Vita3K.RomM" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">#FFFF9800</item>
+        <item name="colorOnPrimary">#FF1A0D00</item>
+        <item name="colorPrimaryContainer">#FF3D1F00</item>
+        <item name="colorOnPrimaryContainer">#FFFFD8A8</item>
+        <item name="colorSecondary">#FF9E9E9E</item>
+        <item name="colorOnSecondary">#FF1A1A1A</item>
+        <item name="colorSecondaryContainer">#FF2C2C2C</item>
+        <item name="colorOnSecondaryContainer">#FFE0E0E0</item>
+        <item name="android:colorBackground">#FF111111</item>
+        <item name="colorOnBackground">#FFE8E8E8</item>
+        <item name="colorSurface">#FF1C1C1C</item>
+        <item name="colorOnSurface">#FFE8E8E8</item>
+        <item name="colorSurfaceVariant">#FF2A2A2A</item>
+        <item name="colorOnSurfaceVariant">#FFB0B0B0</item>
+        <item name="colorSurfaceContainerHigh">#FF222222</item>
+        <item name="colorSurfaceContainerHighest">#FF2A2A2A</item>
+        <item name="colorOutline">#FF444444</item>
+        <item name="colorError">#FFFF6B6B</item>
+        <item name="android:statusBarColor">?attr/colorSurface</item>
+        <item name="android:windowLightStatusBar">false</item>
     </style>
 </resources>

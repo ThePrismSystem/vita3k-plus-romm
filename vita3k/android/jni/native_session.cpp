@@ -7,6 +7,7 @@
 // (at your option) any later version.
 
 #include "android_state.h"
+#include "romm.h"
 
 #include <app/functions.h>
 #include <ime/keyboard.h>
@@ -98,6 +99,7 @@ Java_org_vita3k_emulator_NativeLib_requestAppQuit(JNIEnv *, jclass) {
     if (!controller || !controller->has_active_session())
         return JNI_FALSE;
 
+    romm::quit_game();
     SDL_Event quit_event{};
     quit_event.type = SDL_EVENT_QUIT;
     return SDL_PushEvent(&quit_event) ? JNI_TRUE : JNI_FALSE;

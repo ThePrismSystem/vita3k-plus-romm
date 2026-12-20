@@ -1,6 +1,7 @@
 plugins {
 	id 'com.android.application'
 	id 'org.jetbrains.kotlin.plugin.compose'
+	id 'org.jetbrains.kotlin.plugin.serialization'
 }
 
 def signingStorePath = System.getenv("SIGNING_STORE_PATH")
@@ -30,9 +31,12 @@ def appVersionName = appVersionMatch.group(1)
 	.replace('${VITA3K_APP_VER_LO}', appVerLo.toString())
 	.replaceFirst(/^v/, '')
 
+// RomM: the number of this fork's release of a Vita3K-Plus version, from -Promm.release
+def rommRelease = providers.gradleProperty('romm.release').map { it as int }.getOrElse(0)
+
 android {
 	namespace = "org.vita3k.emulator"
-	compileSdk = 35
+	compileSdk = 36 // RomM: the kit needs it
 	ndkVersion = "29.0.14206865"
 	buildFeatures {
 		buildConfig = true
@@ -41,15 +45,15 @@ android {
 
 	defaultConfig {
 		// namespace stays org.vita3k.emulator: it is the Java package the JNI symbols are bound to
-		applicationId = "org.vita3kplus.emulator"
+		applicationId = "io.github.theprismsystem.vita3kromm" // RomM: installs beside Vita3K-Plus
 		minSdk = 28
 		targetSdk = 35
-		versionCode = appVerHi * 100 + appVerMid * 10 + appVerLo
-		versionName = appVersionName
+		versionCode = (appVerHi * 100 + appVerMid * 10 + appVerLo) * 100 + Math.max(rommRelease, 1)
+		versionName = appVersionName + (rommRelease > 0 ? "-romm.${rommRelease}" : '')
 
 		ndk {
 			// x86_64 is emulator-only and broken here: vcpkg OpenSSL cannot assemble its x86 SM3/SM4 code with the NDK.
-			abiFilters "arm64-v8a"
+			abiFilters providers.gradleProperty('romm.abi').getOrElse('arm64-v8a') // RomM: to test on the emulator
 		}
 	}
 
@@ -107,7 +111,7 @@ android {
 
 	sourceSets {
 		main {
-			jniLibs.srcDirs = ['../prebuilt']
+			jniLibs.srcDirs = ['../prebuilt', '../../romm/sdk/lib'] // RomM: libromm.so from build-libromm.sh
 			assets {
 				srcDirs 'assets'
 			}
@@ -124,6 +128,10 @@ android {
 		}
 	}
 
+	testOptions {
+		unitTests.returnDefaultValues = true // RomM: for android.util.Log
+	}
+
 	lint {
 		abortOnError = false
 		checkReleaseBuilds = false
@@ -136,6 +144,10 @@ android {
 }
 
 dependencies {
+	implementation project(':romm-kit')
+	implementation 'org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.3'
+	testImplementation 'junit:junit:4.13.2'
+
 	implementation 'androidx.appcompat:appcompat:1.6.1'
 	implementation "androidx.core:core:1.12.0"
 	implementation 'androidx.core:core-google-shortcuts:1.1.0'

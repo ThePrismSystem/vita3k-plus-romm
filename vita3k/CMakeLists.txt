@@ -15,6 +15,9 @@ execute_process(
 	WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
 	OUTPUT_VARIABLE GIT_COUNT
 	OUTPUT_STRIP_TRAILING_WHITESPACE)
+if(GIT_COUNT)
+	set(VITA3K_APP_NUMBER ${GIT_COUNT}) # RomM: rises with each release of the fork, see .github/workflows/android.yml
+endif()
 execute_process(
 	COMMAND git rev-parse --short HEAD
 	WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
@@ -59,7 +62,8 @@ endif()
 if(GIT_HASH STREQUAL "")
 	set(VITA3K_GIT_REV "Development version")
 	set(GIT_COUNT 0)
-elseif(((GIT_REPO STREQUAL "Vita3K") AND ((GIT_BRANCH STREQUAL "master") OR (GIT_BRANCH STREQUAL "HEAD"))) OR (GIT_REPO STREQUAL "Vita3K-Plus"))
+elseif(((GIT_REPO STREQUAL "Vita3K") AND ((GIT_BRANCH STREQUAL "master") OR (GIT_BRANCH STREQUAL "HEAD"))) OR (GIT_REPO STREQUAL "Vita3K-Plus")
+	OR ((GIT_REPO STREQUAL "ThePrismSystem") AND (GIT_BRANCH STREQUAL "HEAD"))) # RomM: a release tag of the fork
 	set(VITA3K_GIT_REV "${GIT_HASH}")
 	set(VITA3K_OFFICIAL_UPDATE_BUILD 1)
 else()
@@ -170,6 +174,7 @@ if(ANDROID)
 		android/jni/native_apps.cpp
 		android/jni/native_trophies.cpp
 		android/jni/native_install.cpp
+		android/jni/native_romm.cpp
 		android/jni/native_session.cpp
 		android/jni/input_overlay.cpp
 		android/jni/ime.cpp
@@ -177,7 +182,9 @@ if(ANDROID)
 		performance.cpp
 	)
 	target_include_directories(vita3k PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-	target_link_libraries(vita3k PRIVATE SDL3::SDL3 pugixml::pugixml android)
+	target_link_libraries(vita3k PRIVATE SDL3::SDL3 pugixml::pugixml android content)
+	include(${CMAKE_SOURCE_DIR}/external/RomM-On-Demand/android/native/RomMKit.cmake)
+	romm_kit_add(vita3k ${CMAKE_SOURCE_DIR}/romm/sdk/lib/${ANDROID_ABI}/libromm.so)
 
 	if(CMAKE_BUILD_TYPE STREQUAL "Release")
 		# we need to exclude all symbols except SDL

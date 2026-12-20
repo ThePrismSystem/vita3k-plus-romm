@@ -14,3 +14,4 @@
 -keep class org.vita3k.emulator.data.NativeTrophyCollection { *; }
 -keep class org.vita3k.emulator.data.NativeUser { *; }
 -keep interface org.vita3k.emulator.data.InstallCallback { *; }
+-keep class org.vita3k.emulator.romm.NativeRomM** { *; }

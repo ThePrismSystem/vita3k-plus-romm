@@ -116,6 +116,7 @@ class EmulationSessionViewModel(application: Application) : AndroidViewModel(app
         releaseInputs(emulator)
         val paused = if (pauseGame) {
             if (!setNativePauseReasonEnabled(NativeLib.PAUSE_REASON_MENU, true)) {
+                requestExit() // RomM: see below
                 return
             }
             true
@@ -126,6 +127,8 @@ class EmulationSessionViewModel(application: Application) : AndroidViewModel(app
             if (pauseGame) {
                 setNativePauseReasonEnabled(NativeLib.PAUSE_REASON_MENU, false)
             }
+            // RomM: the game is still loading, and one that waits for the server may take long.
+            requestExit()
             return
         }
         uiState = uiState.copy(

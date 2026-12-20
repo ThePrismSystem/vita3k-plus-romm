@@ -12,7 +12,9 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.vita3k.emulator.NativeLib
 import org.vita3k.emulator.R
 import org.vita3k.emulator.data.FirmwareInstallState
@@ -23,6 +25,7 @@ import org.vita3k.emulator.data.SortOption
 import org.vita3k.emulator.data.UpdateCheckResult
 import org.vita3k.emulator.data.UpdateCheckStatus
 import org.vita3k.emulator.data.ViewMode
+import org.vita3k.emulator.romm.RomMLibrary
 
 class AppsListViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -75,6 +78,10 @@ class AppsListViewModel(application: Application) : AndroidViewModel(application
     var infoAppInstallSizeBytes by mutableStateOf(-1L)
         private set
 
+    init {
+        viewModelScope.launch { RomMLibrary.changes.collect { if (initialized) loadApps() } }
+    }
+
     fun initialize(storagePath: String) {
         if (initialized || loading) return
 
@@ -97,6 +104,7 @@ class AppsListViewModel(application: Application) : AndroidViewModel(application
         if (!initialized) return
         viewModelScope.launch {
             loading = true
+            RomMLibrary.refresh()
             AppRepository.refreshAppsList()
             if (syncCompatibility) {
                 syncCompatibilityDatabase()
@@ -147,7 +155,7 @@ class AppsListViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun prepareAppActions(app: AppInfo) {
-        if (!initialized) return
+        if (!initialized || app.titleId.isEmpty()) return
         viewModelScope.launch {
             availableActionsByTitleId[app.titleId] = AppRepository.getAvailableAppActions(app.titleId)
         }
@@ -221,7 +229,7 @@ class AppsListViewModel(application: Application) : AndroidViewModel(application
         infoDialogApp = app
         infoAppInstallSizeBytes = -1L
         viewModelScope.launch {
-            infoAppInstallSizeBytes = AppRepository.getAppInstallSize(app.titleId)
+            infoAppInstallSizeBytes = if (app.rommPath != null) RomMLibrary.sizeOf(app) else AppRepository.getAppInstallSize(app.titleId)
         }
     }
 
@@ -283,7 +291,8 @@ class AppsListViewModel(application: Application) : AndroidViewModel(application
     }
 
     private suspend fun loadApps() {
-        val list = AppRepository.getAppList()
+        val installed = AppRepository.getAppList()
+        val list = installed + withContext(Dispatchers.IO) { RomMLibrary.apps(installed) }
         _allApps.clear()
         _allApps.addAll(list)
         applyFilterAndSort()

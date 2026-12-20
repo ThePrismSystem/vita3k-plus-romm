@@ -98,6 +98,8 @@ Java_org_vita3k_emulator_NativeLib_performAppAction(JNIEnv *env, jclass, jstring
         return JNI_FALSE;
 
     const std::string title_id = jstring_to_string(env, title_id_str);
+    if (title_id.empty()) // RomM: a game that hasn't started yet. The paths below would be those of every game.
+        return JNI_FALSE;
 
     switch (static_cast<uint32_t>(action_bit)) {
     case ACTION_DELETE_APPLICATION: {

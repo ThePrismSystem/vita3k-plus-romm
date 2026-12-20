@@ -21,6 +21,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
@@ -56,7 +58,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.fragment.app.FragmentActivity
 import coil.compose.AsyncImage
+import io.github.theprismsystem.romm.ui.RomMSettingsActivity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.vita3k.emulator.R
 import org.vita3k.emulator.data.FirmwareInstallState
 import org.vita3k.emulator.data.AppInfo
@@ -65,6 +71,7 @@ import org.vita3k.emulator.data.SortOption
 import org.vita3k.emulator.data.UpdateCheckResult
 import org.vita3k.emulator.data.UpdateCheckStatus
 import org.vita3k.emulator.data.ViewMode
+import org.vita3k.emulator.romm.RomMLibrary
 import org.vita3k.emulator.ui.components.HtmlText
 import org.vita3k.emulator.ui.theme.ApplyDialogDim
 import org.vita3k.emulator.ui.theme.SCRIM_ALPHA
@@ -114,6 +121,7 @@ fun AppsListScreen(
     onOpenCustomConfig: (AppInfo) -> Unit = {},
     onCreateAppShortcut: (AppInfo) -> Unit = {}
 ) {
+    val context = LocalContext.current
     var showSearchBar by remember { mutableStateOf(false) }
     var showFilterSheet by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
@@ -190,6 +198,10 @@ fun AppsListScreen(
                                     showOverflowMenu = false
                                     onRefresh()
                                 },
+                                onRomM = {
+                                    showOverflowMenu = false
+                                    RomMSettingsActivity.launch(context)
+                                },
                                 onTrophyManager = {
                                     showOverflowMenu = false
                                     onOpenTrophyManager()
@@ -265,6 +277,14 @@ fun AppsListScreen(
                             )
                         }
                     }
+                    if (!RomMLibrary.isSignedIn) {
+                        TextButton(
+                            onClick = { RomMSettingsActivity.launch(context) },
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(24.dp)
+                        ) {
+                            Text(stringResource(R.string.romm_sign_in_to))
+                        }
+                    }
                 }
             }
             else -> {
@@ -336,6 +356,10 @@ fun AppsListScreen(
             onCreateShortcut = {
                 selectedAppForActions = null
                 onCreateAppShortcut(app)
+            },
+            onPickSaves = {
+                selectedAppForActions = null
+                (context as? FragmentActivity)?.let { RomMLibrary.pickSaves(app, it) }
             }
         )
     }
@@ -661,6 +685,7 @@ private fun AppsListOverflowMenu(
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
     onRefresh: () -> Unit,
+    onRomM: () -> Unit,
     onTrophyManager: () -> Unit,
     onUserManagement: () -> Unit,
     onWelcomeScreen: () -> Unit,
@@ -687,6 +712,16 @@ private fun AppsListOverflowMenu(
                     )
                 },
                 onClick = onRefresh
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.romm_title)) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Cloud,
+                        contentDescription = null
+                    )
+                },
+                onClick = onRomM
             )
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.apps_list_menu_trophies)) },
@@ -906,7 +941,7 @@ private fun AppsListView(
     modifier: Modifier = Modifier
 ) {
     LazyColumn(modifier = modifier.fillMaxSize()) {
-        items(apps, key = { it.titleId }) { app ->
+        items(apps, key = { it.key }) { app ->
             val haptic = LocalHapticFeedback.current
             ListItem(
                 headlineContent = {
@@ -917,7 +952,7 @@ private fun AppsListView(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(app.titleId)
+                        if (app.titleId.isNotEmpty()) Text(app.titleId)
                         AppStatusBadges(app)
                     }
                 },
@@ -969,7 +1004,7 @@ private fun AppsGridView(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = modifier.fillMaxSize()
     ) {
-        items(apps, key = { it.titleId }) { app ->
+        items(apps, key = { it.key }) { app ->
             AppGridItem(
                 app = app,
                 selected = selectedAppIds.contains(app.titleId),
@@ -1042,7 +1077,7 @@ private fun UpdateCheckDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val defaultDownloadUrl = "https://github.com/nckstwrt/Vita3K-Plus/releases/latest"
+    val defaultDownloadUrl = "https://github.com/ThePrismSystem/vita3k-plus-romm/releases/latest"
     val latestVersion = result.info.version.ifBlank {
         if (result.info.buildNumber > 0L) "Build ${result.info.buildNumber}" else stringResource(R.string.updates_latest_build)
     }
@@ -1154,7 +1189,8 @@ private fun AppActionsDialog(
     onActionSelected: (AppAction) -> Unit,
     onShowInfo: () -> Unit,
     onCustomConfig: () -> Unit = {},
-    onCreateShortcut: () -> Unit = {}
+    onCreateShortcut: () -> Unit = {},
+    onPickSaves: () -> Unit = {}
 ) {
     var showDeleteSubmenu by remember { mutableStateOf(false) }
 
@@ -1211,8 +1247,23 @@ private fun AppActionsDialog(
             },
             onClick = { onDismiss(); onShowInfo() }
         )
-        // Custom Config
-        AppMenuRow(
+        val canPickSaves by produceState(false, app) { value = withContext(Dispatchers.IO) { RomMLibrary.canPickSaves(app) } }
+        if (canPickSaves) {
+            AppMenuRow(
+                label = stringResource(R.string.romm_saves),
+                icon = {
+                    Icon(
+                        Icons.Default.CloudDownload,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                },
+                onClick = { onPickSaves() }
+            )
+        }
+        // Custom Config, which goes by the title ID
+        if (app.titleId.isNotEmpty()) AppMenuRow(
             label = stringResource(R.string.app_menu_custom_config),
             icon = {
                 Icon(
@@ -1390,22 +1441,25 @@ private fun AppStatusBadges(app: AppInfo) {
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        if (app.rommPath != null) {
+            TextBadge(stringResource(R.string.romm_badge), Color(0xFF6B4FA3))
+        }
         CompatBadge(app)
         if (app.hasCustomConfig) {
-            CustomConfigBadge()
+            TextBadge(stringResource(R.string.apps_list_custom_config_badge), Color(0xFF2458A6))
         }
     }
 }
 
 @Composable
-private fun CustomConfigBadge() {
+private fun TextBadge(text: String, color: Color) {
     Surface(
-        color = Color(0xFF2458A6),
+        color = color,
         contentColor = Color(0xFFF6FAFF),
         shape = RoundedCornerShape(999.dp)
     ) {
         Text(
-            text = stringResource(R.string.apps_list_custom_config_badge),
+            text = text,
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
