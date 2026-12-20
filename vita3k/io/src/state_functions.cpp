@@ -39,6 +39,8 @@ static const uint32_t page_size = []() -> uint32_t {
 }();
 
 SceOff FileStats::read(void *input_data, const int element_size, const SceSize element_count) const {
+    if (mounted_file)
+        return mounted_file->read(input_data, static_cast<size_t>(element_size) * element_count);
     if (!wrapped_file)
         return -1;
 
@@ -83,6 +85,10 @@ int FileStats::truncate(const SceSize size) const {
 }
 
 bool FileStats::seek(const SceOff offset, const SceIoSeekMode seek_mode) const {
+    if (mounted_file) {
+        const SceOff start = seek_mode == SCE_SEEK_CUR ? mounted_file->tell() : seek_mode == SCE_SEEK_END ? mounted_file->size() : 0;
+        return mounted_file->seek_to(start + offset);
+    }
     if (!wrapped_file)
         return false;
 
@@ -109,6 +115,8 @@ bool FileStats::seek(const SceOff offset, const SceIoSeekMode seek_mode) const {
 }
 
 SceOff FileStats::tell() const {
+    if (mounted_file)
+        return mounted_file->tell();
     if (!wrapped_file)
         return -1;
 

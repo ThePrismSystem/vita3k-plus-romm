@@ -17,7 +17,11 @@
 
 #pragma once
 
+#include <content/mounts.h>
+
 #include <cstdint>
+#include <map>
+#include <memory>
 #include <mutex>
 #include <queue>
 #include <string>
@@ -26,6 +30,7 @@ struct AVFrame;
 struct AVPacket;
 struct AVCodecContext;
 struct AVFormatContext;
+struct AVIOContext;
 struct AVCodecParserContext;
 struct AVCodec;
 struct SwrContext;
@@ -282,6 +287,11 @@ struct PlayerState {
     std::string video_playing;
     std::queue<std::string> videos_queue;
 
+    // RomM: videos in mounted folders, by path
+    std::map<std::string, content::FilePtr> mounted_videos;
+    std::unique_ptr<content::OpenFile> mounted_file;
+    AVIOContext *mounted_io{};
+
     AVFormatContext *format{};
     AVCodecContext *video_context{};
     AVCodecContext *audio_context{};
@@ -312,6 +322,7 @@ struct PlayerState {
     std::vector<uint8_t> receive_video();
 
     void queue(const std::string &path);
+    void queue(const std::string &path, content::FilePtr mounted);
 
     ~PlayerState();
 };

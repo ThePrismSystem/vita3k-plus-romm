@@ -27,7 +27,32 @@ extern "C" {
 
 #include <cassert>
 
+static constexpr int MOUNTED_BUFFER_SIZE = 64 * 1024;
+static constexpr uint64_t DEFAULT_FRAMERATE_MICROSECONDS = 1000000 / 30;
+
+static int read_mounted(void *file, uint8_t *data, int size) {
+    const auto count = static_cast<content::OpenFile *>(file)->read(data, size);
+    return count > 0 ? static_cast<int>(count) : count == 0 ? AVERROR_EOF : AVERROR(EIO);
+}
+
+static int64_t seek_mounted(void *opaque, int64_t offset, int whence) {
+    auto *file = static_cast<content::OpenFile *>(opaque);
+    switch (whence & ~AVSEEK_FORCE) {
+    case AVSEEK_SIZE:
+        return file->size();
+    case SEEK_CUR:
+        offset += file->tell();
+        break;
+    case SEEK_END:
+        offset += file->size();
+        break;
+    }
+    return file->seek_to(offset) ? offset : AVERROR(EINVAL);
+}
+
 uint64_t PlayerState::get_framerate_microseconds() {
+    if (!format)
+        return DEFAULT_FRAMERATE_MICROSECONDS;
     AVRational rational = format->streams[video_stream_id]->avg_frame_rate;
     return 1000000ull * rational.den / rational.num;
 }
@@ -53,6 +78,11 @@ void PlayerState::free_video() {
 
     if (format)
         avformat_close_input(&format);
+    if (mounted_io) {
+        av_freep(&mounted_io->buffer);
+        avio_context_free(&mounted_io);
+    }
+    mounted_file.reset();
 
     while (!video_packets.empty()) {
         AVPacket *packet = video_packets.front();
@@ -73,7 +103,20 @@ void PlayerState::switch_video(const std::string &path) {
     free_video();
     video_playing = path;
 
+    if (const auto mounted = mounted_videos.find(path); mounted != mounted_videos.end()) {
+        mounted_file = std::make_unique<content::OpenFile>(mounted->second);
+        mounted_io = avio_alloc_context(static_cast<uint8_t *>(av_malloc(MOUNTED_BUFFER_SIZE)), MOUNTED_BUFFER_SIZE, 0, mounted_file.get(), read_mounted, nullptr, seek_mounted);
+        format = avformat_alloc_context();
+        format->pb = mounted_io;
+    }
+
     int error = avformat_open_input(&format, path.c_str(), nullptr, nullptr);
+    if (error != 0 && mounted_io) { // the server may be gone
+        LOG_ERROR("Cannot open video {}: {}", path, error);
+        free_video();
+        video_stream_id = audio_stream_id = -1;
+        return;
+    }
     assert(error == 0);
 
     // Load stream info.
@@ -239,6 +282,15 @@ void PlayerState::queue(const std::string &path) {
     } else {
         LOG_INFO("Cannot find video: {}", path);
     }
+}
+
+void PlayerState::queue(const std::string &path, content::FilePtr mounted) {
+    LOG_INFO("Queued mounted video: '{}'.", path);
+    mounted_videos[path] = std::move(mounted);
+    if (video_playing.empty())
+        switch_video(path);
+    else
+        videos_queue.push(path);
 }
 
 PlayerState::~PlayerState() {

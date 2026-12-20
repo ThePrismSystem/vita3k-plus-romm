@@ -18,6 +18,7 @@
 #include <module/module.h>
 
 #include <codec/state.h>
+#include <io/device.h>
 #include <io/functions.h>
 #include <kernel/state.h>
 
@@ -243,7 +244,10 @@ EXPORT(int32_t, sceAvPlayerAddSource, SceUID player_handle, Ptr<const char> path
     const auto thread = emuenv.kernel.get_thread(thread_id);
 
     auto file_path = expand_path(emuenv.io, path.get(emuenv.mem), emuenv.vita_fs_path);
-    if (!fs::exists(file_path) && player_info->file_manager.open_file && player_info->file_manager.close_file && player_info->file_manager.read_file && player_info->file_manager.file_size) {
+    auto device = device::get_device(path.get(emuenv.mem));
+    const auto translated_path = translate_path(path.get(emuenv.mem), device, emuenv.io.device_paths);
+    const auto *mounted = find_mounted(emuenv.io, device, translated_path);
+    if (!mounted && !fs::exists(file_path) && player_info->file_manager.open_file && player_info->file_manager.close_file && player_info->file_manager.read_file && player_info->file_manager.file_size) {
         fs::create_directories(emuenv.cache_path);
 
         // Create temp media file
@@ -275,7 +279,10 @@ EXPORT(int32_t, sceAvPlayerAddSource, SceUID player_handle, Ptr<const char> path
         file_path = temp_file_path;
     }
 
-    player_info->player.queue(file_path.string());
+    if (auto mounted_file = mounted && mounted->open ? mounted->open() : nullptr)
+        player_info->player.queue(file_path.string(), std::move(mounted_file));
+    else
+        player_info->player.queue(file_path.string());
     run_event_callback(emuenv, thread, player_info, SCE_AVPLAYER_STATE_BUFFERING, 0, Ptr<void>(0)); // may be important for sound
     run_event_callback(emuenv, thread, player_info, SCE_AVPLAYER_STATE_READY, 0, Ptr<void>(0));
     return 0;

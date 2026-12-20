@@ -275,7 +275,7 @@ SceUID load_module(EmuEnvState &emuenv, const std::string &module_path) {
         }
     }
 
-    if (emuenv.io.case_isens_find_enabled && !fs::exists(system_path)) {
+    if (emuenv.io.case_isens_find_enabled && !fs::exists(system_path) && !find_mounted(emuenv.io, device, translated_module_path)) {
         // Attempt a case-insensitive file search.
         const auto original_translated_module_path = translated_module_path;
         const auto cached_path = find_in_cache(emuenv.io, string_utils::tolower(translated_module_path.string()));
@@ -299,9 +299,9 @@ SceUID load_module(EmuEnvState &emuenv, const std::string &module_path) {
     vfs::FileBuffer module_buffer;
     bool res;
     if (device == VitaIoDevice::app0)
-        res = vfs::read_app_file(module_buffer, emuenv.vita_fs_path, emuenv.io.app_path, translated_module_path);
+        res = vfs::read_app_file(emuenv.io, module_buffer, emuenv.vita_fs_path, translated_module_path);
     else
-        res = vfs::read_file(device, module_buffer, emuenv.vita_fs_path, translated_module_path);
+        res = vfs::read_file(emuenv.io, device, module_buffer, emuenv.vita_fs_path, translated_module_path);
     if (!res) {
         LOG_ERROR("Failed to read module file {}", module_path);
         return SCE_ERROR_ERRNO_ENOENT;

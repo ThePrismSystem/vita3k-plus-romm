@@ -43,6 +43,9 @@ void io_deinit(IOState &io);
 bool find_case_isens_path(IOState &io, VitaIoDevice &device, const fs::path &translated_path, const fs::path &system_path);
 fs::path find_in_cache(IOState &io, const std::string &system_path);
 
+// RomM: the file or folder if it is in a mounted folder, for a device and path from translate_path
+const content::Tree::Entry *find_mounted(const IOState &io, VitaIoDevice device, const fs::path &translated_path);
+
 fs::path expand_path(IOState &io, const char *path, const fs::path &vita_fs_path);
 std::string translate_path(const char *path, VitaIoDevice &device, const IOState::DevicePaths &device_paths);
 
