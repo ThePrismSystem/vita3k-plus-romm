@@ -1,3 +1,32 @@
+# This fork: Vita3K+ RomM
+
+Vita3K+ RomM adds [RomM](https://github.com/rommapp/romm) to the Android app of [Vita3K+](https://github.com/nckstwrt/Vita3K-Plus). Sign in to your RomM server with "RomM" in the menu, and the PS Vita games in your RomM library show up in the app list. A game streams through [RomM-On-Demand](https://github.com/ThePrismSystem/RomM-On-Demand) while you play, so it starts before all of it has arrived, and nothing gets installed.
+
+- It plays `.vpk`, `.zip` and `.pkg` files, encrypted dumps included. `.7z` and `.rar` archives don't work.
+- An encrypted game needs its license. The app looks for a `work.bin` or `.rif` inside the archive, next to the game in RomM and on the device. If it finds none, it asks for a file or a zRIF key.
+- Put updates and add-ons in the `update` and `dlc` folders of the game in RomM. The app uses the newest update and all add-ons.
+- What was downloaded stays in a cache, and the next start uses that.
+- A game that is both installed and in RomM shows once, as the installed one.
+- A game's title ID and version are read when you first start it. Until then you see RomM's name and cover, and the game has fewer options.
+- Saves sync with RomM, for installed games too. RomM's save comes down before the game starts and the device's save goes up when you quit. When RomM has a save this device hasn't seen, you pick which one to play with; "RomM saves" in a game's menu opens the same choice at any time.
+- Trophies stay on the device.
+- "Show RomM Streaming Stats" in the RomM settings shows the download speed and how much of the game is cached.
+
+It installs beside Vita3K+ as its own app (`io.github.theprismsystem.vita3kromm`) and needs the Vita's firmware installed again. Release tags name the Vita3K+ version they are based on, such as `v1.4-Corrected-romm.1`. Please don't report problems with this fork to Vita3K or Vita3K+.
+
+Other apps start a game in RomM with the activity `org.vita3k.emulator.romm.RomMStartActivity` and the address `romm://<file ID>/<name>`.
+
+To build it on Linux, install NDK 29.0.14206865, CMake, Ninja and [vcpkg](https://github.com/microsoft/vcpkg), set `ANDROID_HOME`, `ANDROID_NDK_HOME` and `VCPKG_ROOT`, then:
+
+```sh
+git submodule update --init --recursive
+external/RomM-On-Demand/android/build-libromm.sh arm64-v8a romm/sdk
+mkdir -p android/app/assets
+cp -r data vita3k/shaders-builtin android/app/assets/
+cd android
+sh ./gradlew :app:assembleRelease
+```
+
 # Vita3K
 
 [![C/C++ CI](https://github.com/Vita3K/Vita3K/actions/workflows/c-cpp.yml/badge.svg)](https://github.com/Vita3K/Vita3K/actions/workflows/c-cpp.yml)
