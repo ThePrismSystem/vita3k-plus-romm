@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="romm_title">RomM</string>
+    <string name="romm_sign_in_to">Sign in to RomM</string>
+    <string name="romm_badge">RomM</string>
+    <string name="romm_saves">RomM saves</string>
+    <string name="romm_size">Size in RomM</string>
+    <string name="romm_other_game_runs">Another game is still running. Quit it first.</string>
+    <string name="romm_needs_firmware">This game needs the Vita\'s firmware. Install it with the + button in the app list, then start the game again.</string>
+    <string name="romm_missing_license">This game is encrypted, and neither RomM nor this device has the license for it:\n%1$s\n\nHow would you like to provide it?</string>
+    <string name="romm_wrong_license">The license for this game doesn\'t fit:\n%1$s\n\nHow would you like to provide another?</string>
+    <string name="romm_no_game">There is no Vita game in this file.</string>
+    <string name="romm_unreadable_game">This file is damaged, or not in a format that Vita3K can stream. The log says more.</string>
+</resources>

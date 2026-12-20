@@ -4,6 +4,7 @@ import android.app.Application
 import android.util.Log
 import org.libsdl.app.SDLActivity
 import org.vita3k.emulator.data.UiLanguages
+import org.vita3k.emulator.romm.RomMLibrary
 
 class Vita3KApplication : Application() {
     companion object {
@@ -19,6 +20,7 @@ class Vita3KApplication : Application() {
         SDLActivity.nativeSetenv("SDL_ANDROID_ALLOW_RECREATE_ACTIVITY", "1")
         UiLanguages.applyStored(this)
         installUncaughtExceptionLogger()
+        RomMLibrary.initialize(this)
     }
 
     private fun installUncaughtExceptionLogger() {

@@ -81,11 +81,11 @@ fun AppInfoSheet(
         HorizontalDivider(modifier = Modifier.padding(horizontal = 24.dp))
 
         InfoRow(label = stringResource(R.string.app_info_field_title), value = app.title)
-        InfoRow(label = stringResource(R.string.app_info_field_serial), value = app.titleId)
+        InfoRow(label = stringResource(R.string.app_info_field_serial), value = app.titleId.ifEmpty { "\u2014" })
         InfoRow(label = stringResource(R.string.app_info_field_app_version), value = app.appVer.ifEmpty { "\u2014" })
         InfoRow(label = stringResource(R.string.app_info_field_category), value = app.category.ifEmpty { "\u2014" })
         InfoRow(
-            label = stringResource(R.string.app_info_field_install_size),
+            label = stringResource(if (app.rommPath != null) R.string.romm_size else R.string.app_info_field_install_size),
             value = when {
                 installSizeBytes == -1L -> stringResource(R.string.app_info_size_calculating)
                 installSizeBytes == 0L -> stringResource(R.string.app_info_size_unknown)

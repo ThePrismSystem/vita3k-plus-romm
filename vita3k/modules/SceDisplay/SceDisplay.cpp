@@ -158,6 +158,8 @@ EXPORT(SceInt32, _sceDisplaySetFrameBuf, const SceDisplayFrameBuf *pFrameBuf, Sc
 
     emuenv.display.last_setframe_vblank_count = emuenv.display.vblank_count.load();
     emuenv.frame_count++;
+    if (emuenv.frame_listener)
+        emuenv.frame_listener();
 
     const uint64_t nflip = emuenv.display.setframe_accept_count.fetch_add(1, std::memory_order_relaxed) + 1;
     constexpr bool log_first_flips = false;

@@ -55,6 +55,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 
+import io.github.theprismsystem.romm.RomMNative;
+import io.github.theprismsystem.romm.ui.RomMGameOverlay;
+
+import kotlinx.coroutines.Job;
+
 import org.libsdl.app.SDLActivity;
 import org.libsdl.app.SDLControllerManager;
 import org.libsdl.app.SDLDummyEdit;
@@ -64,6 +69,9 @@ import org.vita3k.emulator.data.NativeImeState;
 import org.vita3k.emulator.overlay.InputOverlay;
 import org.vita3k.emulator.overlay.OverlayLayout;
 import org.vita3k.emulator.overlay.OverlayStore;
+import org.vita3k.emulator.romm.NativeRomM;
+import org.vita3k.emulator.romm.RomMLibrary;
+import org.vita3k.emulator.romm.RomMStartActivity;
 import org.vita3k.emulator.ui.screens.emulation.NativeImeOverlayHost;
 import org.vita3k.emulator.ui.screens.emulation.EmulationPauseMenuHost;
 import org.vita3k.emulator.ui.viewmodel.EmulationSessionViewModel;
@@ -206,6 +214,13 @@ public class Emulator extends SDLActivity
         if (isSameLaunchRequest(currentIntent, intent) && NativeLib.INSTANCE.isAppRunning())
             return;
 
+        // RomM: the saves of this game go up, and those of the next come down, so it starts on a screen of its own
+        if (RomMLibrary.INSTANCE.isSignedIn() && !hasRestartParameters(intent)) {
+            startActivity(RomMStartActivity.playInstalled(this, resolveCurrentTitleId(intent)));
+            return;
+        }
+        NativeRomM.selectGame(null);
+
         requestRelaunchFromIntent(intent);
     }
 
@@ -239,6 +254,26 @@ public class Emulator extends SDLActivity
         installPauseMenu();
         installKeyboardVisibilityListener();
         refreshUiState(false);
+        rommOverlay = RomMGameOverlay.addToPlain(this);
+        RomMLibrary.onScreenOpened(this, currentGameId);
+    }
+
+    // RomM
+    private Job rommOverlay;
+    private volatile boolean hasMainRun;
+    private volatile boolean hasGameEnded;
+
+    /** Runs on SDL's thread for as long as there is a game. */
+    @Override
+    protected void main() {
+        hasMainRun = true;
+        try {
+            if (RomMLibrary.awaitPrepared())
+                super.main();
+        } finally {
+            hasGameEnded = true;
+            RomMLibrary.onGameEnded();
+        }
     }
 
     @Override
@@ -304,6 +339,13 @@ public class Emulator extends SDLActivity
         }
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY);
         composeViewModelStore.clear();
+        if (rommOverlay != null) {
+            rommOverlay.cancel(null);
+            if (!hasGameEnded)
+                RomMNative.quitGame(); // later it would close the files of the next game
+            if (!hasMainRun)
+                RomMLibrary.onGameEnded();
+        }
         super.onDestroy();
     }
 
@@ -1097,7 +1139,10 @@ public class Emulator extends SDLActivity
     }
 
     @Keep
-    public static boolean createShortcut(Context context, String game_id, String game_name, File icon_file){
+    public static boolean createShortcut(Context context, String game_id, String game_name, File icon_file, String romm_path){
+        // RomM: a game there may have no title ID until it first starts
+        if(romm_path != null)
+            game_id = romm_path;
         if(context == null || game_id == null || game_id.isEmpty())
             return false;
 
@@ -1119,8 +1164,13 @@ public class Emulator extends SDLActivity
             icon = BitmapFactory.decodeResource(context.getResources(), R.mipmap.ic_launcher_plus);
 
         // intent to directly start the game
-        Intent game_intent = createLaunchIntent(context, game_id, shortcut_label);
-        game_intent.setAction("LAUNCH_" + game_id);
+        Intent game_intent;
+        if (romm_path != null) {
+            game_intent = RomMStartActivity.Companion.play(context, romm_path);
+        } else {
+            game_intent = createLaunchIntent(context, game_id, shortcut_label);
+            game_intent.setAction("LAUNCH_" + game_id);
+        }
 
         // now create the pinned shortcut
         ShortcutInfoCompat shortcut = new ShortcutInfoCompat.Builder(context, game_id)
@@ -1134,7 +1184,7 @@ public class Emulator extends SDLActivity
 
     @Keep
     public boolean createShortcut(String game_id, String game_name){
-        return createShortcut(getContext(), game_id, game_name, null);
+        return createShortcut(getContext(), game_id, game_name, null, null);
     }
 
     @Keep

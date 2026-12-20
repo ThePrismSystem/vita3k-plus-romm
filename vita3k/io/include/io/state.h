@@ -21,6 +21,9 @@
 #include <io/types.h>
 #include <io/util.h>
 
+#include <content/mounts.h>
+
+#include <deque>
 #include <map>
 #include <unordered_map>
 #include <unordered_set>
@@ -29,8 +32,18 @@
 class FileStats : public VitaStats {
     // Shared file pointer
     FilePtr wrapped_file;
+    std::shared_ptr<content::OpenFile> mounted_file; // RomM: used instead of it in a mounted folder
 
 public:
+    FileStats(const char *vita, const std::string &t, std::shared_ptr<content::OpenFile> file)
+        : VitaStats(vita, t, {})
+        , mounted_file(std::move(file)) {
+    }
+
+    const std::shared_ptr<content::OpenFile> &get_mounted_file() const {
+        return mounted_file;
+    }
+
     // Constructor used for files
     // Based on https://codereview.stackexchange.com/questions/4679/
     explicit FileStats(const char *vita, const std::string &t, const fs::path &file, const int open) {
@@ -50,7 +63,7 @@ public:
 
     // Check if the file is writable
     bool can_write_file() const {
-        if (!is_regular_file())
+        if (!is_regular_file() || mounted_file)
             return false;
 
         return can_write(file_info.open_mode);
@@ -73,8 +86,18 @@ public:
 class DirStats : public VitaStats {
     // Shared directory pointer
     DirPtr dir_ptr;
+    std::shared_ptr<std::deque<std::string>> names; // RomM: what is left to read of a mounted folder
 
 public:
+    DirStats(const char *vita, const std::string &t, const fs::path &file, std::shared_ptr<std::deque<std::string>> names)
+        : DirStats(vita, t, file, DirPtr()) {
+        this->names = std::move(names);
+    }
+
+    const std::shared_ptr<std::deque<std::string>> &get_names() const {
+        return names;
+    }
+
     DirStats(const char *vita, const std::string &t, const fs::path &file, DirPtr ptr) {
         dir_ptr = std::move(ptr);
 
@@ -123,6 +146,7 @@ struct IOState {
     TtyFiles tty_files;
     StdFiles std_files;
     DirEntries dir_entries;
+    content::Mounts mounts; // RomM: only changes while no app runs
 
     std::unordered_map<std::string, std::string> cachemap;
     std::unordered_set<std::string> indexed_roots;

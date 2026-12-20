@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -63,6 +64,7 @@ struct AppTime {
 
 struct AppsListState {
     std::vector<AppEntry> apps;
+    std::optional<AppEntry> mounted; // RomM: the app whose files are mounted. It doesn't have to be installed.
 
     std::map<std::string, std::vector<AppTime>> app_times;
 

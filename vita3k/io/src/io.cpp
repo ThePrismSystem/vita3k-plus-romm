@@ -88,6 +88,21 @@ bool read_app_file(FileBuffer &buf, const fs::path &vita_fs_path, const std::str
     return read_file(VitaIoDevice::ux0, buf, vita_fs_path, fs::path("app") / app_path / vfs_file_path);
 }
 
+bool read_file(const IOState &io, const VitaIoDevice device, FileBuffer &buf, const fs::path &vita_fs_path, const fs::path &vfs_file_path) {
+    const auto *mounted = find_mounted(io, device, vfs_file_path);
+    if (!mounted)
+        return read_file(device, buf, vita_fs_path, vfs_file_path);
+    const auto file = mounted->open ? mounted->open() : nullptr;
+    auto data = file ? content::read_all(*file) : std::nullopt;
+    if (data)
+        buf = std::move(*data);
+    return data.has_value();
+}
+
+bool read_app_file(const IOState &io, FileBuffer &buf, const fs::path &vita_fs_path, const fs::path &vfs_file_path) {
+    return read_file(io, VitaIoDevice::ux0, buf, vita_fs_path, fs::path("app") / io.app_path / vfs_file_path);
+}
+
 SceSize get_directory_used_size(const VitaIoDevice device, const std::string &vfs_path, const fs::path &vita_fs_path) {
     const auto emuenv_path = device::construct_emulated_path(device, vfs_path, vita_fs_path);
 
@@ -166,6 +181,7 @@ void io_deinit(IOState &io) {
     io.std_files.clear();
     io.dir_entries.clear();
     io.tty_files.clear();
+    io.mounts.clear();
 
     io.next_fd = 0;
 
@@ -410,6 +426,10 @@ std::string translate_path(const char *path, VitaIoDevice &device, const IOState
     return relative_path;
 }
 
+const content::Tree::Entry *find_mounted(const IOState &io, const VitaIoDevice device, const fs::path &translated_path) {
+    return device == VitaIoDevice::ux0 ? io.mounts.find(translated_path.generic_string()) : nullptr;
+}
+
 fs::path expand_path(IOState &io, const char *path, const fs::path &vita_fs_path) {
     auto device = device::get_device(path);
 
@@ -448,6 +468,25 @@ SceUID open_file(IOState &io, const char *path, const int flags, const fs::path 
     const auto translated_path = translate_path(path, device, io.device_paths);
     if (translated_path.empty()) {
         LOG_ERROR("Cannot translate path: {}", path);
+        return IO_ERROR(SCE_ERROR_ERRNO_ENOENT);
+    }
+
+    if (const auto *mounted = find_mounted(io, device, translated_path)) {
+        const auto file = mounted->open ? mounted->open() : nullptr;
+        if (!file) {
+            LOG_ERROR("Cannot open {} in a mounted folder", path);
+            return IO_ERROR(SCE_ERROR_ERRNO_ENOENT);
+        }
+        const auto fd = io.next_fd++;
+        {
+            const std::lock_guard<std::mutex> lock(io.file_mutex);
+            io.std_files.emplace(fd, FileStats{ path, device::construct_normalized_path(device, translated_path), std::make_shared<content::OpenFile>(file) });
+        }
+        LOG_TRACE_IF(log_file_op, "{}: Opening mounted file {}, fd: {}", export_name, path, log_hex(fd));
+        return fd;
+    }
+    if ((flags & SCE_O_CREAT) && device == VitaIoDevice::ux0 && io.mounts.contains(translated_path)) {
+        LOG_ERROR("Cannot create {} in a mounted folder", path);
         return IO_ERROR(SCE_ERROR_ERRNO_ENOENT);
     }
 
@@ -591,11 +630,15 @@ int read_file_at(void *data, IOState &io, const SceUID fd, const SceSize size, c
             LOG_WARN("[IODIAG] concurrent positional IO on fd {} (contended {} times)", log_hex(fd), contended);
         io.file_mutex.lock();
     }
-    const std::lock_guard<std::mutex> lock(io.file_mutex, std::adopt_lock);
+    std::unique_lock<std::mutex> lock(io.file_mutex, std::adopt_lock);
 
     const auto file = io.std_files.find(fd);
     if (file == io.std_files.end())
         return IO_ERROR(SCE_ERROR_ERRNO_EBADFD);
+    if (const auto mounted = file->second.get_mounted_file()) {
+        lock.unlock(); // a read from a server can take long
+        return static_cast<int>(mounted->read_at(offset, data, size));
+    }
 
     const SceOff previous = file->second.tell();
     if (previous < 0)
@@ -626,10 +669,39 @@ int read_file_at(void *data, IOState &io, const SceUID fd, const SceSize size, c
     return static_cast<int>(read);
 }
 
+static bool is_mounted_file(const IOState &io, const SceUID fd) {
+    const std::lock_guard<std::mutex> lock(io.file_mutex);
+    const auto file = io.std_files.find(fd);
+    return file != io.std_files.end() && file->second.get_mounted_file();
+}
+
 int read_file_into_guest(MemState &mem, Address dst, IOState &io, SceUID fd, SceSize size, SceOff offset, const char *export_name) {
     const auto read_to = [&](void *host) {
         return offset < 0 ? read_file(host, io, fd, size, export_name) : read_file_at(host, io, fd, size, offset, export_name);
     };
+    static thread_local std::vector<uint8_t> temp;
+    const auto read_to_temp = [&] {
+        temp.resize(size);
+        return read_to(temp.data());
+    };
+    const auto copy_temp_to_guest = [&](const int got) {
+        uint32_t off = 0;
+        while (off < static_cast<uint32_t>(std::max(got, 0))) {
+            const Address cur = dst + off;
+            const uint32_t chunk = std::min<uint32_t>(static_cast<uint32_t>(got) - off, static_cast<uint32_t>(KiB(4) - (cur & 0xFFFu)));
+            memcpy(Ptr<uint8_t>(cur).get(mem), temp.data() + off, chunk);
+            off += chunk;
+        }
+        return got;
+    };
+    if (size != 0 && dst != 0 && is_mounted_file(io, fd)) {
+        // The memory may be mapped elsewhere or protected by the time a server has answered
+        const int got = read_to_temp();
+        std::shared_lock<std::shared_mutex> transition_lock(mem.external_transition_mutex, std::defer_lock);
+        if (mem.use_page_table)
+            transition_lock.lock();
+        return copy_temp_to_guest(got);
+    }
     if (!mem.use_page_table || size == 0 || dst == 0)
         return read_to(Ptr<void>(dst).get(mem));
 
@@ -662,19 +734,7 @@ int read_file_into_guest(MemState &mem, Address dst, IOState &io, SceUID fd, Sce
         return read_to(Ptr<void>(dst).get(mem));
 
     split_reads.fetch_add(1, std::memory_order_relaxed);
-    static thread_local std::vector<uint8_t> temp;
-    temp.resize(size);
-    const int got = read_to(temp.data());
-    if (got <= 0)
-        return got;
-    uint32_t off = 0;
-    while (off < static_cast<uint32_t>(got)) {
-        const Address cur = dst + off;
-        const uint32_t chunk = std::min<uint32_t>(static_cast<uint32_t>(got) - off, static_cast<uint32_t>(KiB(4) - (cur & 0xFFFu)));
-        memcpy(Ptr<uint8_t>(cur).get(mem), temp.data() + off, chunk);
-        off += chunk;
-    }
-    return got;
+    return copy_temp_to_guest(read_to_temp());
 }
 
 int write_file_at(const SceUID fd, const void *data, const SceSize size, const SceOff offset, IOState &io, const char *export_name) {
@@ -707,10 +767,14 @@ int read_file(void *data, IOState &io, const SceUID fd, const SceSize size, cons
     assert(data != nullptr);
     assert(size >= 0);
 
-    const std::lock_guard<std::mutex> lock(io.file_mutex);
+    std::unique_lock<std::mutex> lock(io.file_mutex);
 
     const auto file = io.std_files.find(fd);
     if (file != io.std_files.end()) {
+        if (const auto mounted = file->second.get_mounted_file()) {
+            lock.unlock(); // a read from a server can take long
+            return static_cast<int>(mounted->read(data, size));
+        }
         const auto read = file->second.read(data, 1, size);
         LOG_TRACE_IF(log_file_op && log_file_read, "{}: Reading {} bytes of fd {}", export_name, read, log_hex(fd));
         return static_cast<int>(read);
@@ -837,6 +901,8 @@ SceOff tell_file(IOState &io, const SceUID fd, const char *export_name) {
     return std_file->second.tell();
 }
 
+static int stat_mounted(SceIoStat *statp, bool is_directory, uint64_t size);
+
 int stat_file(IOState &io, const char *file, SceIoStat *statp, const fs::path &vita_fs_path, const char *export_name, const SceUID fd) {
     assert(statp != nullptr);
 
@@ -852,6 +918,8 @@ int stat_file(IOState &io, const char *file, SceIoStat *statp, const fs::path &v
         }
 
         const auto translated_path = translate_path(file, device, io.device_paths);
+        if (const auto *mounted = find_mounted(io, device, translated_path))
+            return stat_mounted(statp, mounted->is_directory, mounted->size);
         file_path = device::construct_emulated_path(device, translated_path, vita_fs_path, io.redirect_stdio);
         if (const fs::path variant = savedata_case_variant(io, device_for_icase, file_path); !variant.empty())
             file_path = variant;
@@ -886,6 +954,8 @@ int stat_file(IOState &io, const char *file, SceIoStat *statp, const fs::path &v
         const auto fd_file = io.std_files.find(fd);
         if (fd_file == io.std_files.end())
             return IO_ERROR(SCE_ERROR_ERRNO_EBADFD);
+        if (const auto &mounted = fd_file->second.get_mounted_file())
+            return stat_mounted(statp, false, mounted->size());
 
         file_path = fd_file->second.get_system_location();
         LOG_TRACE_IF(log_file_op && log_file_stat, "{}: Statting fd: {}", export_name, log_hex(fd));
@@ -936,6 +1006,17 @@ int stat_file(IOState &io, const char *file, SceIoStat *statp, const fs::path &v
     __RtcTicksToPspTime(&statp->st_mtime, last_modification_time_ticks);
     __RtcTicksToPspTime(&statp->st_ctime, creation_time_ticks);
 
+    return 0;
+}
+
+// The files of a mounted folder have no dates.
+static int stat_mounted(SceIoStat *statp, const bool is_directory, const uint64_t size) {
+    statp->st_mode = SCE_S_IRUSR | SCE_S_IRGRP | SCE_S_IROTH;
+    statp->st_mode |= is_directory ? SCE_S_IFDIR | SCE_S_IXUSR | SCE_S_IXGRP | SCE_S_IXOTH : SCE_S_IFREG;
+    statp->st_attr = is_directory ? SCE_SO_IFDIR : SCE_SO_IFREG;
+    statp->st_size = is_directory ? 0 : size;
+    for (auto *time : { &statp->st_atime, &statp->st_mtime, &statp->st_ctime })
+        __RtcTicksToPspTime(time, RTC_OFFSET);
     return 0;
 }
 
@@ -1076,6 +1157,21 @@ SceUID open_dir(IOState &io, const char *path, const fs::path &vita_fs_path, con
     const auto translated_path = translate_path(path, device, io.device_paths);
 
     auto dir_path = device::construct_emulated_path(device, translated_path, vita_fs_path, io.redirect_stdio) / "";
+    if (const auto *mounted = find_mounted(io, device, translated_path); mounted && mounted->is_directory) {
+        const auto mounted_names = io.mounts.names_in(translated_path);
+        const auto names = std::make_shared<std::deque<std::string>>(mounted_names.begin(), mounted_names.end());
+        boost::system::error_code list_ec;
+        for (fs::directory_iterator entry(dir_path, list_ec), end; !list_ec && entry != end; entry.increment(list_ec)) {
+            const auto name = entry->path().filename();
+            if (!find_mounted(io, device, fs::path(translated_path) / name))
+                names->push_back(name.string());
+        }
+        const auto fd = io.next_fd++;
+        const std::lock_guard<std::mutex> lock(io.file_mutex);
+        io.dir_entries.emplace(fd, DirStats{ path, device::construct_normalized_path(device, translated_path), dir_path, names });
+        LOG_TRACE_IF(log_file_op, "{}: Opening mounted dir {}, fd: {}", export_name, path, log_hex(fd));
+        return fd;
+    }
     if (const fs::path variant = savedata_case_variant(io, device_for_icase, dir_path); !variant.empty())
         dir_path = variant / "";
     boost::system::error_code probe_ec;
@@ -1140,11 +1236,19 @@ SceUID read_dir(IOState &io, const SceUID fd, SceIoDirent *dent, const fs::path 
         if (!dir->is_directory())
             return IO_ERROR(SCE_ERROR_ERRNO_EBADFD);
 
-        const auto d = dir->get_dir_ptr();
-        if (!d)
-            return 0;
-
-        const auto d_name_utf8 = get_file_in_dir(d);
+        std::string d_name_utf8;
+        if (const auto &names = dir->get_names()) {
+            const std::lock_guard<std::mutex> lock(io.file_mutex);
+            if (names->empty())
+                return 0;
+            d_name_utf8 = std::move(names->front());
+            names->pop_front();
+        } else {
+            const auto d = dir->get_dir_ptr();
+            if (!d)
+                return 0;
+            d_name_utf8 = get_file_in_dir(d);
+        }
         strncpy(dent->d_name, d_name_utf8.c_str(), sizeof(dent->d_name) - 1);
 
         const auto cur_path = dir->get_system_location() / d_name_utf8;
@@ -1317,8 +1421,9 @@ std::string resolve_path(IOState &io, const char *input, const fs::path &vita_fs
         if (candidate_device == VitaIoDevice::_INVALID)
             continue;
 
+        const auto translated_candidate = translate_path(candidate.c_str(), candidate_device, io.device_paths);
         const fs::path host_path = expand_path(io, candidate.c_str(), vita_fs_path);
-        if (fs::exists(host_path))
+        if (find_mounted(io, candidate_device, translated_candidate) || fs::exists(host_path))
             return candidate;
     }
 

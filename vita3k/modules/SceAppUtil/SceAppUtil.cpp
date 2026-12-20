@@ -168,6 +168,8 @@ static bool is_addcont_exist(EmuEnvState &emuenv, const SceChar8 *path) {
     const std::string dir_name(reinterpret_cast<const char *>(path), reinterpret_cast<const char *>(end));
     if (dir_name.empty())
         return false;
+    if (!emuenv.io.mounts.names_in(emuenv.io.device_paths.addcont0 + '/' + dir_name).empty())
+        return true;
     const auto drm_content_id_path{ emuenv.vita_fs_path / "ux0" / emuenv.io.device_paths.addcont0 / dir_name };
     boost::system::error_code ec;
     return fs::exists(drm_content_id_path, ec) && !fs::is_empty(drm_content_id_path, ec) && !ec;

@@ -140,6 +140,7 @@ public:
     Config &cfg;
     SceUID main_thread_id{};
     size_t frame_count = 0;
+    void (*frame_listener)() = nullptr; // RomM: called for every frame of the app
     uint32_t fps = 0;
     uint32_t avg_fps = 0;
     uint32_t min_fps = 0;

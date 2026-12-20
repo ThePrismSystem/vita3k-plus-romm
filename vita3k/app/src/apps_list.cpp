@@ -568,12 +568,14 @@ bool set_app_info(EmuEnvState &emuenv, const std::string &app_path) {
     const auto &state = emuenv.app.apps_list;
     std::lock_guard<std::mutex> lock(state.mutex);
 
-    const auto it = std::find_if(state.apps.begin(), state.apps.end(), [&](const AppEntry &app) { return app.path == app_path; });
+    const auto installed = std::find_if(state.apps.begin(), state.apps.end(), [&](const AppEntry &app) { return app.path == app_path; });
+    const bool is_mounted = state.mounted && state.mounted->path == app_path;
 
-    if (it == state.apps.end()) {
+    if (!is_mounted && installed == state.apps.end()) {
         LOG_ERROR("{} not found in apps list.", app_path);
         return false;
     }
+    const AppEntry *it = is_mounted ? &*state.mounted : &*installed;
 
     emuenv.io.app_path = it->path;
     emuenv.io.title_id = it->title_id;

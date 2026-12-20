@@ -34,8 +34,13 @@ data class AppInfo(
     val hasCustomConfig: Boolean = false,
     val compatibility: CompatibilityState = CompatibilityState.UNKNOWN,
     val lastPlayed: Long = 0,
-    val playtime: Long = 0
+    val playtime: Long = 0,
+    /** For a game in RomM. Its title ID may be empty until it first starts. */
+    val rommPath: String? = null
 ) {
+    /** Tells the entries of the list apart. */
+    val key: String get() = rommPath ?: titleId
+
     val iconFile: File?
         get() = iconPath?.takeIf { it.isNotEmpty() }?.let { File(it) }?.takeIf { it.exists() }
 }

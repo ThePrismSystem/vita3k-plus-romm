@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- RomM: the sign-in stays on this device, and the cache is too large for a backup. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="romm.xml" />
+    <exclude domain="external" path="RomM" />
+</full-backup-content>

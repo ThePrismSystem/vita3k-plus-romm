@@ -14,4 +14,5 @@ add_library(
 )
 
 target_include_directories(codec PUBLIC include)
+target_link_libraries(codec PUBLIC content)
 target_link_libraries(codec PRIVATE ffmpeg libatrac9 util) 
