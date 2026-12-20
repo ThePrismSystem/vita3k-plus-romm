@@ -1,0 +1,35 @@
+# Checks once a day for a new release of Vita3K+ and opens a pull request that merges it into
+# all-enhancements (see .github/scripts/upstream-sync.sh). It can also be run by hand from the Actions
+# tab. On pull requests that change it, it only reports what it would do.
+name: Vita3K+ releases
+
+on:
+  schedule:
+    - cron: "53 9 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/vita3k-plus-releases.yml
+      - .github/scripts/upstream-sync.sh
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write # to start the Android build on the new branch
+
+concurrency:
+  group: vita3k-plus-releases
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Open a pull request for a new Vita3K+ release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ github.event_name == 'pull_request' }}
+        run: .github/scripts/upstream-sync.sh
